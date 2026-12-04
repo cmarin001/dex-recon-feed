@@ -58,3 +58,15 @@ The Solana handoff fixture made one discovery-list request and zero target-scope
 A local Go HTTP server replayed one shared fixture. The TypeScript shadow client made one loopback request, obtained one usable snapshot, and matched the three numeric market values against the fixture reference. The single loopback measurement was 21.03 ms. The reference was supplied by the test, so it has no measured provider latency. Separate mocked runs yielded one usable snapshot in three HTTP attempts, then reported `no_usable_source` and `unavailable`; both failures left the authoritative evidence untouched.
 
 The optional DEX Screener provider smoke was attempted and returned a transport error before an HTTP response. CoinGecko live smoke requires the selected plan's credential and was not run. The comparison above uses offline evidence and provides no current upstream success rate.
+
+## EVM streaming
+
+Run the EVM adapter by itself or alongside the existing collector:
+
+```sh
+go run . -evm-config examples/evm.json
+```
+
+Supply the HTTPS and WSS endpoint environment variables specified in the JSON file. Use different chain-specific endpoint pairs for different networks. Use exact factory deployments and verified pool addresses. Keep secrets in endpoint environment variables, and use provider-approved dispatch limits.
+
+[EVM configuration, scope and capacity](docs/evm-streaming.md) · [EVM v2 endpoints](contract/v2/README.md)

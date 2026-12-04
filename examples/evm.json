@@ -1,0 +1,14 @@
+[
+  {
+    "chain": "ethereum",
+    "http_env": "ETHEREUM_RPC_HTTP",
+    "ws_env": "ETHEREUM_RPC_WSS",
+    "max_rpc_per_second": 15,
+    "factories": [
+      {"address": "0x1F98431c8aD98523631AE4a59f267346ea31F984", "kind": "uniswap_v3"}
+    ],
+    "pools": [
+      {"address": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640", "factory": "0x1F98431c8aD98523631AE4a59f267346ea31F984"}
+    ]
+  }
+]

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/cmarin001/dex-recon-feed/evm"
 )
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -23,13 +25,15 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func routes(c *collector) *http.ServeMux {
+func routes(c *collector) *http.ServeMux { return serviceRoutes(c, nil) }
+
+func serviceRoutes(c *collector, feed *evm.Feed) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ready := c.ready(time.Now())
+		ready := c.ready(time.Now()) || feed != nil && feed.Ready(time.Now())
 		status := 200
 		if !ready {
 			status = 503
@@ -59,6 +63,30 @@ func routes(c *collector) *http.ServeMux {
 		}
 		writeJSON(w, 200, row)
 	})
+	if feed != nil {
+		serveEVM := func(w http.ResponseWriter, payload any, code string) {
+			status := 200
+			switch code {
+			case "":
+			case "unknown_pool", "unknown_chain":
+				status = 404
+			default:
+				status = 503
+			}
+			if status != 200 {
+				payload = map[string]any{"version": 2, "error": map[string]string{"code": code}}
+			}
+			writeJSON(w, status, payload)
+		}
+		mux.HandleFunc("GET /v2/evm/pools/{chain}/{pool}", func(w http.ResponseWriter, r *http.Request) {
+			value, code := feed.Pool(r.PathValue("chain"), r.PathValue("pool"), time.Now())
+			serveEVM(w, value, code)
+		})
+		mux.HandleFunc("GET /v2/evm/discovery/{chain}", func(w http.ResponseWriter, r *http.Request) {
+			value, code := feed.Discoveries(r.PathValue("chain"), time.Now())
+			serveEVM(w, value, code)
+		})
+	}
 	return mux
 }
 
@@ -89,6 +117,7 @@ func run(ctx context.Context) error {
 	capturePath := flag.String("capture", "", "new private JSONL file")
 	replayPath := flag.String("replay", "", "offline JSONL file")
 	maxFile := flag.Int64("max-file-bytes", 1<<20, "maximum capture or replay size")
+	evmConfig := flag.String("evm-config", "", "optional EVM JSON configuration path")
 	flag.Parse()
 	if *interval < 30*time.Second || *maxAge <= 0 || *capacity < 1 || *capacity > 4096 ||
 		*minuteBudget < 1 || *minuteBudget > 100 || *dayBudget < 1 || *maxFile < 1024 || *maxFile > 32<<20 {
@@ -128,11 +157,19 @@ func run(ctx context.Context) error {
 	if *dex {
 		sources = append(sources, dexScreener{makeUpstream("dexscreener", "api.dexscreener.com", "", "", *minuteBudget, *dayBudget)})
 	}
-	if *replayPath != "" && (len(sources) > 0 || len(watched) > 0 || *capturePath != "") {
+	if *replayPath != "" && (len(sources) > 0 || len(watched) > 0 || *capturePath != "" || *evmConfig != "") {
 		return errors.New("replay cannot be combined with upstreams, watch polling, or capture")
 	}
-	if len(sources) == 0 && *replayPath == "" {
+	if len(sources) == 0 && *replayPath == "" && *evmConfig == "" {
 		return errors.New("configure an upstream or a replay file")
+	}
+	var evmFeed *evm.Feed
+	if *evmConfig != "" {
+		var err error
+		evmFeed, err = evm.Load(*evmConfig)
+		if err != nil {
+			return err
+		}
 	}
 	c := newCollector(ctx, sources, *maxAge, *capacity)
 	if *replayPath != "" {
@@ -161,7 +198,10 @@ func run(ctx context.Context) error {
 	if discovery != nil || len(watched) > 0 {
 		go c.poll(ctx, discovery, watched, *interval)
 	}
-	server := &http.Server{Handler: routes(c), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second,
+	if evmFeed != nil {
+		evmFeed.Start(ctx)
+	}
+	server := &http.Server{Handler: serviceRoutes(c, evmFeed), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second,
 		WriteTimeout: 6 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan struct{})
