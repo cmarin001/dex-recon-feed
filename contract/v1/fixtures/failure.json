@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "error": {
+    "code": "no_usable_source",
+    "causes": [
+      {
+        "provider": "coingecko_demo",
+        "code": "rate_limited"
+      },
+      {
+        "provider": "dexscreener",
+        "code": "not_found"
+      }
+    ]
+  }
+}

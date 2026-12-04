@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DEX Recon Feed v1 response",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "version",
+        "chain",
+        "pool_address",
+        "base_mint",
+        "quote_mint",
+        "tracked_mint",
+        "side",
+        "provider",
+        "indicative_price_usd",
+        "liquidity_usd",
+        "volume_1h_usd",
+        "pool_created_at",
+        "provider_observed_at",
+        "collected_at",
+        "freshness"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "chain": {
+          "const": "solana"
+        },
+        "pool_address": {
+          "type": "string",
+          "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+        },
+        "base_mint": {
+          "type": "string",
+          "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+        },
+        "quote_mint": {
+          "type": "string",
+          "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+        },
+        "tracked_mint": {
+          "type": "string",
+          "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+        },
+        "side": {
+          "enum": [
+            "base",
+            "quote"
+          ]
+        },
+        "provider": {
+          "enum": [
+            "coingecko_demo",
+            "coingecko_pro",
+            "dexscreener"
+          ]
+        },
+        "indicative_price_usd": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$"
+        },
+        "liquidity_usd": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$"
+        },
+        "volume_1h_usd": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$"
+        },
+        "pool_created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "provider_observed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "collected_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "freshness": {
+          "enum": [
+            "retrieval_only",
+            "provider_timestamped"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": [
+                "invalid_request",
+                "identity_mismatch",
+                "invalid_payload",
+                "invalid_time",
+                "stale",
+                "not_found",
+                "provider_unavailable",
+                "access_denied",
+                "deadline",
+                "busy",
+                "ambiguous_pool",
+                "rate_limited",
+                "budget_exhausted",
+                "no_usable_source"
+              ]
+            },
+            "causes": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "provider",
+                  "code"
+                ],
+                "properties": {
+                  "provider": {
+                    "enum": [
+                      "coingecko_demo",
+                      "coingecko_pro",
+                      "dexscreener"
+                    ]
+                  },
+                  "code": {
+                    "enum": [
+                      "invalid_request",
+                      "identity_mismatch",
+                      "invalid_payload",
+                      "invalid_time",
+                      "stale",
+                      "not_found",
+                      "provider_unavailable",
+                      "access_denied",
+                      "deadline",
+                      "busy",
+                      "ambiguous_pool",
+                      "rate_limited",
+                      "budget_exhausted",
+                      "no_usable_source"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "version",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

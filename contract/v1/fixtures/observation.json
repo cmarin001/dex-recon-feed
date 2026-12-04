@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "chain": "solana",
+  "pool_address": "E6RbuozUjZshXH3sRKgCaoXPzfc7EMFiyu4HRxf6ERrH",
+  "base_mint": "So11111111111111111111111111111111111111112",
+  "quote_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "tracked_mint": "So11111111111111111111111111111111111111112",
+  "side": "base",
+  "provider": "coingecko_demo",
+  "indicative_price_usd": "2.00000000000000000001",
+  "liquidity_usd": "100000",
+  "volume_1h_usd": "20000",
+  "pool_created_at": "2026-01-01T00:00:00Z",
+  "provider_observed_at": null,
+  "collected_at": "2026-01-01T00:15:00Z",
+  "freshness": "retrieval_only"
+}
