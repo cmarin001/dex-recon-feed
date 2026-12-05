@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cmarin001/dex-recon-feed/evm"
+ "github.com/cmarin001/dex-recon-feed/pkg/scheduler"
 )
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -31,11 +32,19 @@ func serviceRoutes(c *collector, feed *evm.Feed) *http.ServeMux {
 	mux := http.NewServeMux()
 	registerEvidenceV3(mux, c, feed)
 	registerCandidatesV4(mux, c)
+    if c.production!=nil {
+        mux.HandleFunc("GET /v5/evidence/{chain}/{pool}/{asset}",c.production.diagnostics)
+        mux.HandleFunc("GET /v5/metrics",c.production.metrics)
+    }
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ready := c.ready(time.Now()) || feed != nil && feed.Ready(time.Now())
+		now:=time.Now()
+        ready := c.ready(now) || feed != nil && feed.Ready(now)
+        if c.production!=nil {
+            for chain:=range c.production.chains {ready=ready || c.production.chainReady(chain,now)}
+        }
 		status := 200
 		if !ready {
 			status = 503
@@ -108,7 +117,7 @@ func makeUpstream(id, host, auth, key string, perMinute, perDay int) *upstream {
 
 func run(ctx context.Context) error {
 	listen := flag.String("listen", "127.0.0.1:8876", "listen address")
-	plan := flag.String("coingecko", "off", "CoinGecko API plan: off, demo or pro")
+	plan := flag.String("coingecko", "off", "CoinGecko API plan: off or demo")
 	dex := flag.Bool("dexscreener", false, "allow the DEX Screener exact-pool fallback")
 	watch := flag.String("watch", "", "comma-separated Solana pool addresses, max 20")
 	interval := flag.Duration("interval", time.Minute, "scheduled poll interval")
@@ -121,7 +130,18 @@ func run(ctx context.Context) error {
 	candidatePath := flag.String("candidate-replay", "", "offline v4 candidate JSON array")
 	maxFile := flag.Int64("max-file-bytes", 1<<20, "maximum capture or replay size")
 	evmConfig := flag.String("evm-config", "", "optional EVM JSON configuration path")
-	flag.Parse()
+	productionPath := flag.String("production-config","","free-only production acquisition configuration")
+    ledgerPath := flag.String("quota-ledger","","persisted outbound coordinator state")
+    initializeLedger := flag.Bool("initialize-quota-ledger",false,"initialize a new quota ledger and exit")
+    flag.Parse()
+    if *initializeLedger {
+        if *ledgerPath=="" {return errors.New("quota_ledger_path_required")}
+        return scheduler.Initialize(*ledgerPath)
+    }
+    if *productionPath!="" && (*plan!="off" || *dex || *watch!="" || *replayPath!="" ||
+        *capturePath!="" || *candidatePath!="" || *evmConfig!="") {
+        return errors.New("production_mode_disallows_legacy_outbound_paths")
+    }
 	if *interval < 30*time.Second || *maxAge <= 0 || *capacity < 1 || *capacity > 4096 ||
 		*minuteBudget < 1 || *minuteBudget > 100 || *dayBudget < 1 || *maxFile < 1024 || *maxFile > 32<<20 {
 		return errors.New("invalid poll, cache, request or file limit")
@@ -145,11 +165,8 @@ func run(ctx context.Context) error {
 	var discovery discoveryProvider
 	switch *plan {
 	case "off":
-	case "demo", "pro":
+	case "demo":
 		host, header, env := "api.coingecko.com", "x-cg-demo-api-key", "COINGECKO_DEMO_API_KEY"
-		if *plan == "pro" {
-			host, header, env = "pro-api.coingecko.com", "x-cg-pro-api-key", "COINGECKO_PRO_API_KEY"
-		}
 		key := os.Getenv(env)
 		if key == "" {
 			return fmt.Errorf("%s must be supplied for the selected plan", env)
@@ -166,7 +183,7 @@ func run(ctx context.Context) error {
 	if *replayPath != "" && (len(sources) > 0 || len(watched) > 0 || *capturePath != "" || *evmConfig != "") {
 		return errors.New("replay cannot be combined with upstreams, watch polling, or capture")
 	}
-	if len(sources) == 0 && *replayPath == "" && *evmConfig == "" {
+	if len(sources) == 0 && *replayPath == "" && *evmConfig == "" && *productionPath=="" {
 		return errors.New("configure an upstream or a replay file")
 	}
 	var evmFeed *evm.Feed
@@ -178,6 +195,14 @@ func run(ctx context.Context) error {
 		}
 	}
 	c := newCollector(ctx, sources, *maxAge, *capacity)
+    if *productionPath!="" {
+        ledger,err:=scheduler.Open(*ledgerPath)
+        if err!=nil{return err}
+        defer ledger.Close()
+        c.production,err=loadProduction(ctx,*productionPath,ledger)
+        if err!=nil{return err}
+        evmFeed=c.production.evm
+    }
 	if *replayPath != "" {
 		file, err := os.Open(*replayPath)
 		if err != nil {
@@ -215,7 +240,8 @@ func run(ctx context.Context) error {
 	if discovery != nil || len(watched) > 0 {
 		go c.poll(ctx, discovery, watched, *interval)
 	}
-	if evmFeed != nil {
+	if c.production!=nil {c.production.run(ctx)}
+ if evmFeed != nil {
 		evmFeed.Start(ctx)
 	}
 	server := &http.Server{Handler: serviceRoutes(c, evmFeed), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second,

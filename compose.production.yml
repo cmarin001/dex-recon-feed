@@ -1,0 +1,45 @@
+name: dex-recon-feed
+services:
+  collector:
+    build: .
+    command: ["-listen=0.0.0.0:8876", "-production-config=/config/production.json", "-quota-ledger=/state/quota.json"]
+    env_file:
+      - path: .env.production
+        required: false
+    volumes:
+      - ./production.json:/config/production.json:ro
+      - ./collector-state:/state
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      default: {}
+      recon_private:
+        aliases: [collector]
+      scrape_private: {}
+  firecrawl:
+    profiles: [local-metadata]
+    build:
+      context: .
+      dockerfile: Dockerfile.firecrawl
+    command: ["serve", "--host", "0.0.0.0", "--port", "3002", "--public-only"]
+    environment:
+      FIRECRAWL_CLOUD: "off"
+      FIRECRAWL_LOCAL_BROWSER: "never"
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [scrape_private]
+networks:
+  recon_private:
+    external: true
+    name: dex-recon-private
+  scrape_private:
+    internal: true

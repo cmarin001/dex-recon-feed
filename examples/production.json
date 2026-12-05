@@ -1,0 +1,21 @@
+{
+  "targets": [
+    {
+      "chain": "solana",
+      "pool": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+      "asset": "So11111111111111111111111111111111111111112",
+      "class": "held"
+    },
+    {
+      "chain": "ethereum",
+      "pool": "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640",
+      "asset": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "class": "watched"
+    }
+  ],
+  "mark_max_age_ms": 29000,
+  "refresh_ms": 20000,
+  "dexpaprika_free_key": false,
+  "helius_whirlpools": [],
+  "alchemy_free_realtime_config": ""
+}

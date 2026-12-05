@@ -62,7 +62,12 @@ func registerEvidenceV3(mux *http.ServeMux, c *collector, feed *evm.Feed) {
 			writeEvidenceError(w, 404, "unknown_chain")
 			return
 		}
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		status:=http.StatusServiceUnavailable
+        if c.production!=nil {
+            marksReady=c.production.chainReady(chain,now)
+            if marksReady {status=http.StatusOK}
+        }
+        writeJSON(w, status, map[string]any{
 			"version": evidenceVersion, "chain": chain, "raw_ready": rawReady,
 			"marks_ready": marksReady, "entries_ready": false,
 		})
@@ -70,7 +75,15 @@ func registerEvidenceV3(mux *http.ServeMux, c *collector, feed *evm.Feed) {
 
 	mux.HandleFunc("GET /v3/evidence/{chain}/{pool}/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		id := evidenceIdentity{r.PathValue("chain"), r.PathValue("pool"), r.PathValue("asset")}
-		if evmNetworks[id.Chain] {
+		if c.production!=nil {
+            if !validIdentity(id) {writeEvidenceError(w,400,"invalid_identity");return}
+            if r.URL.Query().Has("side") {writeEvidenceError(w,400,"explicit_orientation_unsupported");return}
+            mark,ok:=c.production.mark(id,time.Now())
+            if !ok {writeEvidenceError(w,503,"mark_unavailable_or_expired");return}
+            writeJSON(w,200,evidenceBundle{Version:3,Identity:id,Entry:"ineligible",Reason:"security_not_published",Mark:&mark})
+            return
+        }
+        if evmNetworks[id.Chain] {
 			if !canonicalEVMAddress.MatchString(id.Pool) || !canonicalEVMAddress.MatchString(id.Asset) {
 				writeEvidenceError(w, 400, "invalid_identity")
 				return

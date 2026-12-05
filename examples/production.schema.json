@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targets", "mark_max_age_ms", "refresh_ms"],
+  "properties": {
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["chain", "pool", "asset", "class"],
+        "properties": {
+          "chain": {"enum": ["solana", "ethereum", "base", "optimism", "arbitrum", "polygon", "bsc"]},
+          "pool": {"type":"string"},
+          "asset": {"type":"string"},
+          "class": {"enum": ["held", "watched", "discovery", "backfill"]}
+        }
+      }
+    },
+    "mark_max_age_ms": {"type":"integer","minimum":1000,"maximum":90000},
+    "refresh_ms": {"type":"integer","minimum":1000,"maximum":60000},
+    "dexpaprika_free_key": {"type":"boolean"},
+    "alchemy_free_realtime_config": {"type":"string"},
+    "helius_whirlpools": {
+      "type":"array",
+      "maxItems":64,
+      "items": {
+        "type":"object",
+        "additionalProperties":false,
+        "required":["pool","mint_a","mint_b","decimals_a","decimals_b"],
+        "properties":{
+          "pool":{"type":"string"},
+          "mint_a":{"type":"string"},
+          "mint_b":{"type":"string"},
+          "decimals_a":{"type":"integer","minimum":0,"maximum":18},
+          "decimals_b":{"type":"integer","minimum":0,"maximum":18}
+        }
+      }
+    }
+  }
+}

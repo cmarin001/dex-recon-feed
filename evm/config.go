@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+ "github.com/cmarin001/dex-recon-feed/pkg/providers"
 )
 
 var (
@@ -58,7 +59,14 @@ func endpoint(name, scheme string) string {
 	return u.String()
 }
 
-func Load(path string) (*Feed, error) {
+func Load(path string) (*Feed, error) {return load(path,nil)}
+
+// LoadAlchemyFree applies the production opt-in caps and requires a meter.
+func LoadAlchemyFree(path string,meter Meter)(*Feed,error){
+    if meter==nil{return nil,fmt.Errorf("missing EVM quota meter")}
+    return load(path,meter)
+}
+func load(path string,meter Meter) (*Feed, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -75,7 +83,8 @@ func Load(path string) (*Feed, error) {
 	if err := decoder.Decode(&configs); err != nil || decoder.Decode(&extra) != io.EOF || len(configs) == 0 || len(configs) > len(chainIDs) {
 		return nil, fmt.Errorf("invalid EVM configuration")
 	}
-	feed := &Feed{chains: make(map[string]*chain)}
+	if meter!=nil && len(configs)!=1{return nil,fmt.Errorf("only one real-time EVM chain is allowed")}
+    feed := &Feed{chains: make(map[string]*chain)}
 	for _, c := range configs {
 		if chainIDs[c.Chain] == 0 || feed.chains[c.Chain] != nil {
 			return nil, fmt.Errorf("invalid or duplicate EVM chain")
@@ -85,7 +94,15 @@ func Load(path string) (*Feed, error) {
 			len(c.Factories) < 1 || len(c.Factories) > 16 || len(c.Pools) > 64 {
 			return nil, fmt.Errorf("invalid EVM limits or endpoint configuration for %s", c.Chain)
 		}
-		factories := make(map[string]string)
+		if meter!=nil {
+            httpURL,_:=url.Parse(c.httpURL)
+            wsURL,_:=url.Parse(c.wsURL)
+            if len(c.Pools)==0 || len(c.Pools)>providers.AlchemyMaxRealtimePools || len(c.Factories)>1 ||
+                providers.ValidateAlchemy(c.Chain,httpURL)!=nil || providers.ValidateAlchemy(c.Chain,wsURL)!=nil {
+                return nil,fmt.Errorf("invalid free EVM stream configuration")
+            }
+        }
+        factories := make(map[string]string)
 		for i, f := range c.Factories {
 			f.Address = addr(f.Address)
 			if f.Address == "" || factories[f.Address] != "" || (f.Kind != "uniswap_v2" && f.Kind != "uniswap_v3" && f.Kind != "aerodrome") {
@@ -101,7 +118,10 @@ func Load(path string) (*Feed, error) {
 			}
 			pools[p.Address], c.Pools[i] = true, p
 		}
-		feed.chains[c.Chain] = newChain(c, factories)
+		lane:=newChain(c,factories)
+        lane.meter=meter
+        lane.rpc.(*rpc).meter=meter
+        feed.chains[c.Chain] = lane
 	}
 	return feed, nil
 }

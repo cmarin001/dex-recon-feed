@@ -51,7 +51,16 @@ func newHTTP() *http.Client {
 type caller interface {
 	call(context.Context, string, []any, any) error
 }
+// Meter reserves quota before HTTP or streaming delivery. A nonzero status
+// records the outcome for the relevant scope.
+type Meter interface {
+    Request(method string) error
+    StreamBytes(int64) error
+    Result(scope string,status int, retry time.Duration) error
+}
+
 type rpc struct {
+    meter Meter
 	url            string
 	client         *http.Client
 	mu             sync.Mutex
@@ -100,11 +109,19 @@ func (r *rpc) call(ctx context.Context, method string, args []any, out any) erro
 		return errTransport
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := r.client.Do(req)
+	if r.meter!=nil {
+        if err=r.meter.Request(method);err!=nil{return errCooldown}
+    }
+    res, err := r.client.Do(req)
 	if err != nil {
 		return errTransport
 	}
 	defer res.Body.Close()
+    if r.meter!=nil {
+        retry:=time.Duration(0)
+        if res.StatusCode==429{retry=time.Until(retryAfter(res.Header.Get("Retry-After"),time.Now()))}
+        if err=r.meter.Result("alchemy.rpc",res.StatusCode,retry);err!=nil{return errCooldown}
+    }
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return errDenied
@@ -148,7 +165,7 @@ func pause(ctx context.Context, wait time.Duration) error {
 	}
 }
 
-func subscribe(ctx context.Context, ws *websocket.Conn, id int, method string, args []any, out any) error {
+func subscribe(ctx context.Context, ws *websocket.Conn, id int, method string, args []any, out any, receive func(context.Context)([]byte,error)) error {
 	data, err := json.Marshal(request{"2.0", id, method, args})
 	if err != nil {
 		return errPayload
@@ -159,7 +176,7 @@ func subscribe(ctx context.Context, ws *websocket.Conn, id int, method string, a
 	// Subscriptions created earlier may produce notifications while the next ack is pending.
 	// The subsequent HTTP synchronization covers this interval.
 	for {
-		_, data, err = ws.Read(ctx)
+		data, err = receive(ctx)
 		if err != nil {
 			return errTransport
 		}

@@ -24,6 +24,7 @@ type collector struct {
 	capture  *capture
 	replay   map[string]observation
 	candidates *candidateReplay
+ production *production
 
 	mu       sync.Mutex
 	cache    map[cacheKey]poolReading
