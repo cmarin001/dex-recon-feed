@@ -1,0 +1,16 @@
+name: dex-recon-feed-pilot
+services:
+  collector:
+    build: .
+    command: ["-listen=0.0.0.0:8876", "-dexscreener"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      default: {}
+      recon_private:
+        aliases: [collector]
+networks:
+  recon_private:
+    name: dex-recon-private
+    external: true
