@@ -398,7 +398,7 @@ func (c *chain) run(ctx context.Context) {
 			}
 			if errors.Is(err, errCooldown) {
 				if client, ok := c.rpc.(*rpc); ok {
-					c.extendCooldown(client.cooldown)
+					c.extendCooldown(client.blockedUntil())
 				}
 			}
 			slog.Warn("evm_sync_failed", "chain", c.cfg.Chain, "reason", err)
@@ -550,4 +550,10 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 			}
 		}
 	}
+}
+
+// ChainReady reports only the readiness of the requested raw EVM lane.
+func (f *Feed) ChainReady(name string, now time.Time) bool {
+	c := f.chains[name]
+	return c != nil && c.isReady(now)
 }

@@ -29,6 +29,7 @@ func routes(c *collector) *http.ServeMux { return serviceRoutes(c, nil) }
 
 func serviceRoutes(c *collector, feed *evm.Feed) *http.ServeMux {
 	mux := http.NewServeMux()
+	registerEvidenceV3(mux, c, feed)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})

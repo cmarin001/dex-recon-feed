@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -53,7 +54,8 @@ type caller interface {
 type rpc struct {
 	url            string
 	client         *http.Client
-	next, cooldown time.Time // Synchronizer is the sole HTTP caller for this chain.
+	mu             sync.Mutex
+	next, cooldown time.Time
 	interval       time.Duration
 }
 
@@ -68,7 +70,18 @@ func retryAfter(value string, now time.Time) time.Time {
 	return now.Add(time.Minute)
 }
 
+func (r *rpc) blockedUntil() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cooldown
+}
+
 func (r *rpc) call(ctx context.Context, method string, args []any, out any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if time.Now().Before(r.cooldown) {
 		return errCooldown
 	}
