@@ -11,19 +11,18 @@ go test -race ./...
 go run . -coingecko demo -dexscreener
 ```
 
-Supply `COINGECKO_DEMO_API_KEY` through your local environment when using Demo. `-coingecko pro` requires an eligible paid plan and `COINGECKO_PRO_API_KEY`. Both plans are disabled by default. `-dexscreener` explicitly enables the exact-pool fallback and can also run alone. `-watch` accepts up to 20 comma-separated Solana pool addresses for scheduled reads. The default poll interval is one minute. The collector polls the first new-pools page and seeds its exact-pool cache from usable rows.
+Supply `COINGECKO_DEMO_API_KEY` through your local environment when using Demo. The Demo adapter is disabled by default. `-dexscreener` explicitly enables the exact-pool fallback and can also run alone. `-watch` accepts up to 20 comma-separated Solana pool addresses for scheduled reads. The default poll interval is one minute. The collector polls the first new-pools page and seeds its exact-pool cache from usable rows.
 
 | Source | Host | Documented reads | Limits |
 | --- | --- | --- | --- |
 | CoinGecko Demo Onchain, powered by GeckoTerminal | `api.coingecko.com` | `GET /api/v3/onchain/networks/solana/new_pools`, `GET /api/v3/onchain/networks/solana/pools/{address}` | The current Demo documentation lists 100 calls/minute and the pricing page lists 10,000 monthly calls. |
-| CoinGecko Pro Onchain | `pro-api.coingecko.com` | Same paths with the Pro key header on the Pro host | Account plan governs the limits and endpoint access. |
 | DEX Screener | `api.dexscreener.com` | `GET /latest/dex/pairs/solana/{pairId}` | The endpoint reference lists 300 calls/minute. Check your account terms. |
 
-The collector uses the authenticated CoinGecko Onchain APIs. The separate public GeckoTerminal beta has its own quota and remains the worker's existing in-process upstream. Host selection is fixed by the enabled adapters. Upstream redirects and environment proxies are disabled. No credentials appear in request URLs or logs.
+The legacy adapter uses the authenticated CoinGecko Onchain API. Production mode uses the separate public GeckoTerminal API under the shared outbound coordinator. Host selection is fixed by the enabled adapters. Upstream redirects and environment proxies are disabled. The legacy market adapters use headers for credentials. RPC URLs are kept out of logs.
 
 Each provider defaults to 20 requests per rolling minute and 200 per UTC day, shared across scheduled and on-demand work in this process. All attempted upstream requests count, including failed responses. Lower `-requests-per-minute` and `-requests-per-day` to fit the plan and leave room for every other client using the same allocation. The local counters reset on process restart and do not coordinate across instances. A 429 cools down that provider using `Retry-After` seconds or an HTTP date, with a one-minute default when the header provides no future time. A later poll can retry. The collector makes no inline retries and tries at most one exact request per configured provider per resolution. Cache hits keep the original collection time.
 
-[Demo discovery](https://docs.coingecko.com/demo/reference/latest-pools-network) · [Demo exact pool](https://docs.coingecko.com/demo/reference/pool-address) · [Pro discovery](https://docs.coingecko.com/reference/latest-pools-network) · [Pro exact pool](https://docs.coingecko.com/reference/pool-address) · [CoinGecko limits](https://docs.coingecko.com/docs/errors-and-rate-limits) · [CoinGecko plans](https://www.coingecko.com/en/api/pricing) · [Public GeckoTerminal limits](https://support.coingecko.com/articles/6867086195-does-geckoterminal-have-an-api) · [DEX Screener reference](https://docs.dexscreener.com/api/reference)
+[Demo discovery](https://docs.coingecko.com/demo/reference/latest-pools-network) · [Demo exact pool](https://docs.coingecko.com/demo/reference/pool-address) · [CoinGecko limits](https://docs.coingecko.com/docs/errors-and-rate-limits) · [CoinGecko plans](https://www.coingecko.com/en/api/pricing) · [Public GeckoTerminal limits](https://support.coingecko.com/articles/6867086195-does-geckoterminal-have-an-api) · [DEX Screener reference](https://docs.dexscreener.com/api/reference)
 
 ## Endpoints and captures
 
@@ -49,7 +48,7 @@ RECON_FEED_SMOKE_POOL='<pool>' RECON_FEED_SMOKE_MINT='<base mint>' \
 go test -run '^TestProviderSmoke$' -count=1 -v .
 ```
 
-For CoinGecko, use `coingecko_demo` or `coingecko_pro` and the matching key. CI runs offline.
+For CoinGecko, use `coingecko_demo` and the matching key. CI runs offline.
 
 ## Verification at the pinned revision
 

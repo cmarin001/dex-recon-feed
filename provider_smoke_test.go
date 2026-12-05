@@ -20,11 +20,8 @@ func TestProviderSmoke(t *testing.T) {
 	switch selected {
 	case "dexscreener":
 		source = dexScreener{makeUpstream(selected, "api.dexscreener.com", "", "", 2, 2)}
-	case "coingecko_demo", "coingecko_pro":
+	case "coingecko_demo":
 		host, header, key := "api.coingecko.com", "x-cg-demo-api-key", os.Getenv("COINGECKO_DEMO_API_KEY")
-		if selected == "coingecko_pro" {
-			host, header, key = "pro-api.coingecko.com", "x-cg-pro-api-key", os.Getenv("COINGECKO_PRO_API_KEY")
-		}
 		if key == "" {
 			t.Fatal("selected CoinGecko plan requires its API credential")
 		}

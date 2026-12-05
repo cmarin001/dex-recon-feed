@@ -16,12 +16,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Print formatting patch
-        run: |
-          git ls-files -z '*.go' | xargs -0 gofmt -w
-          printf 'GOFMT_PATCH='
-          git diff --binary | gzip -c | base64 -w0
-          printf '\n'
       - run: go vet ./...
       - run: go test -race ./...
+      - run: go test -run '^TestFirecrawlNoCloudEgress$' -count=1 ./pkg/scrape
       - run: go build -trimpath -o /tmp/recon-collector .

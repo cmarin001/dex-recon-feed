@@ -20,8 +20,8 @@ type candidateEnvelope struct {
 }
 
 type candidateState struct {
-	ExpiresAt  int64 `json:"expires_at"`
-	Stale      *bool `json:"stale"`
+	ExpiresAt  int64  `json:"expires_at"`
+	Stale      *bool  `json:"stale"`
 	Assessment string `json:"assessment"`
 	FeedEntry  *struct {
 		Chain string `json:"chain"`

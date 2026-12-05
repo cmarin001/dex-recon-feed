@@ -50,7 +50,7 @@ type view struct {
 
 type chain struct {
 	cfg        config
- meter Meter
+	meter      Meter
 	factories  map[string]string
 	rpc        caller
 	client     *http.Client
@@ -303,8 +303,10 @@ func (c *chain) synchronize(ctx context.Context) error {
 		return errTransport
 	}
 	var anchor *head
- replayLimit:=uint64(maxReplay)
- if c.meter!=nil {replayLimit=10}
+	replayLimit := uint64(maxReplay)
+	if c.meter != nil {
+		replayLimit = 10
+	}
 	switch {
 	case invalid || v.head.Hash == "" || end < start || end-start > replayLimit || end == start && latest.Hash != v.head.Hash:
 		anchor = &latest
@@ -473,14 +475,18 @@ func (c *chain) watchStream(ctx context.Context, stop context.CancelFunc, wake c
 func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.Time) {
 	dial, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if c.meter!=nil {
-        if err:=c.meter.Request("eth_subscribe");err!=nil{return errCooldown,time.Now().Add(time.Minute)}
-    }
-    ws, res, err := websocket.Dial(dial, c.cfg.wsURL, &websocket.DialOptions{HTTPClient: c.client})
+	if c.meter != nil {
+		if err := c.meter.Request("eth_subscribe"); err != nil {
+			return errCooldown, time.Now().Add(time.Minute)
+		}
+	}
+	ws, res, err := websocket.Dial(dial, c.cfg.wsURL, &websocket.DialOptions{HTTPClient: c.client})
 	if err != nil {
 		if res != nil {
-            if c.meter!=nil { _=c.meter.Result("alchemy.rpc",res.StatusCode,time.Until(retryAfter(res.Header.Get("Retry-After"),time.Now()))) }
-            switch res.StatusCode {
+			if c.meter != nil {
+				_ = c.meter.Result("alchemy.rpc", res.StatusCode, time.Until(retryAfter(res.Header.Get("Retry-After"), time.Now())))
+			}
+			switch res.StatusCode {
 			case http.StatusUnauthorized, http.StatusForbidden:
 				return errDenied, time.Time{}
 			case http.StatusTooManyRequests:
@@ -490,22 +496,26 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 		return errTransport, time.Time{}
 	}
 	defer ws.CloseNow()
-	readLimit:=int64(1<<20)
-    if c.meter!=nil {readLimit=32<<10}
-    ws.SetReadLimit(readLimit)
-    remaining:=int64(0)
-    receive:=func(ctx context.Context)([]byte,error){
-        if c.meter!=nil && remaining<readLimit {
-            const slab=64<<10
-            if err:=c.meter.StreamBytes(slab);err!=nil{return nil,err}
-            remaining+=slab
-        }
-        _,data,err:=ws.Read(ctx)
-        remaining-=int64(len(data))
-        return data,err
-    }
+	readLimit := int64(1 << 20)
+	if c.meter != nil {
+		readLimit = 32 << 10
+	}
+	ws.SetReadLimit(readLimit)
+	remaining := int64(0)
+	receive := func(ctx context.Context) ([]byte, error) {
+		if c.meter != nil && remaining < readLimit {
+			const slab = 64 << 10
+			if err := c.meter.StreamBytes(slab); err != nil {
+				return nil, err
+			}
+			remaining += slab
+		}
+		_, data, err := ws.Read(ctx)
+		remaining -= int64(len(data))
+		return data, err
+	}
 	var chainID string
-	if err := subscribe(dial, ws, 1, "eth_chainId", []any{}, &chainID,receive); err != nil {
+	if err := subscribe(dial, ws, 1, "eth_chainId", []any{}, &chainID, receive); err != nil {
 		return err, time.Time{}
 	}
 	got, err := quantity(chainID)
@@ -514,7 +524,7 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 	}
 	ids := make(map[string]bool)
 	var heads string
-	if err := subscribe(dial, ws, 2, "eth_subscribe", []any{"newHeads"}, &heads,receive); err != nil || heads == "" {
+	if err := subscribe(dial, ws, 2, "eth_subscribe", []any{"newHeads"}, &heads, receive); err != nil || heads == "" {
 		if err == nil {
 			err = errPayload
 		}
@@ -523,7 +533,7 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 	ids[heads] = true
 	for i, filter := range c.filters {
 		var id string
-		if err := subscribe(dial, ws, i+3, "eth_subscribe", []any{"logs", filter}, &id,receive); err != nil || id == "" || ids[id] {
+		if err := subscribe(dial, ws, i+3, "eth_subscribe", []any{"logs", filter}, &id, receive); err != nil || id == "" || ids[id] {
 			if err == nil {
 				err = errPayload
 			}
@@ -532,9 +542,11 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 		ids[id] = true
 	}
 	c.streamState(true)
- if c.meter!=nil {
-  if err:=c.meter.Result("alchemy.rpc",200,0);err!=nil{return errCooldown,time.Now().Add(time.Minute)}
- }
+	if c.meter != nil {
+		if err := c.meter.Result("alchemy.rpc", 200, 0); err != nil {
+			return errCooldown, time.Now().Add(time.Minute)
+		}
+	}
 	kick := func() {
 		select {
 		case wake <- struct{}{}:

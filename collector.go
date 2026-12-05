@@ -16,15 +16,15 @@ type flight struct {
 }
 
 type collector struct {
-	lifetime context.Context
-	sources  []provider
-	maxAge   time.Duration
-	capacity int
-	slots    chan struct{}
-	capture  *capture
-	replay   map[string]observation
+	lifetime   context.Context
+	sources    []provider
+	maxAge     time.Duration
+	capacity   int
+	slots      chan struct{}
+	capture    *capture
+	replay     map[string]observation
 	candidates *candidateReplay
- production *production
+	production *production
 
 	mu       sync.Mutex
 	cache    map[cacheKey]poolReading
