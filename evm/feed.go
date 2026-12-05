@@ -303,8 +303,10 @@ func (c *chain) synchronize(ctx context.Context) error {
 		return errTransport
 	}
 	var anchor *head
+ replayLimit:=uint64(maxReplay)
+ if c.meter!=nil {replayLimit=10}
 	switch {
-	case invalid || v.head.Hash == "" || end < start || end-start > maxReplay || end == start && latest.Hash != v.head.Hash:
+	case invalid || v.head.Hash == "" || end < start || end-start > replayLimit || end == start && latest.Hash != v.head.Hash:
 		anchor = &latest
 	case latest.Hash != v.head.Hash:
 		v.pools = clonePools(v.pools)
@@ -530,6 +532,9 @@ func (c *chain) stream(ctx context.Context, wake chan<- struct{}) (error, time.T
 		ids[id] = true
 	}
 	c.streamState(true)
+ if c.meter!=nil {
+  if err:=c.meter.Result("alchemy.rpc",200,0);err!=nil{return errCooldown,time.Now().Add(time.Minute)}
+ }
 	kick := func() {
 		select {
 		case wake <- struct{}{}:

@@ -79,3 +79,27 @@ behavior to preserve while porting acquisition to Go. The [v4 candidate
 contract](contract/v4/) currently supports offline replay. Production
 candidate readiness stays false until complete market, security and strategy
 evidence has been qualified per chain.
+
+
+## Free-only production acquisition
+
+Load `examples/production.json` as the admission configuration. Initialize
+a new volume once with `-initialize-quota-ledger -quota-ledger=/state/quota.json`.
+Run with `-production-config=/config/production.json -quota-ledger=/state/quota.json`
+or use `compose.production.yml`. The state directory must be writable by the
+collector UID. Do not initialize a replacement ledger to bypass an existing
+quota window. Share the ledger volume across any replicas on the same egress IP.
+Only the holder of the outbound lease dispatches requests.
+
+The production mode serves cached exact-pool indicative marks on v3 and per-field
+diagnostics on v5. Candidate eligibility remains disabled where required security
+and strategy evidence has not been qualified. Helius and Alchemy are optional.
+Use dedicated credentials for an independently verified free-only account.
+The existing EVM opt-in is capped at one chain, one factory and four pools.
+It cannot replace the base cached coverage. Public Solana RPC and legacy direct
+provider flags are not available in the production process.
+
+The optional metadata sidecar is egress-isolated in Compose. Server mode applies
+the public-only guard by default. Keep this profile off until network policy
+permits only approved HTML destinations. Its local token is separate from any
+provider credential. Metadata cannot enter a trading bundle.

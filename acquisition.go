@@ -41,6 +41,8 @@ type production struct {
 	ledger *scheduler.Ledger
 	mu sync.RWMutex
 	marks map[evidenceIdentity]providers.Pool
+ anchors map[evidenceIdentity]providers.Pool
+ whirlpools map[string]stream.Whirlpool
 	chains map[string]bool
 	targets map[evidenceIdentity]scheduler.Priority
 	vendors []*providers.HTTP
@@ -62,7 +64,8 @@ func loadProduction(ctx context.Context,path string,ledger *scheduler.Ledger)(*p
 		return nil,errors.New("invalid_production_configuration")
 	}
 	p:=&production{config:config,maxAge:time.Duration(config.MarkMaxAgeMS)*time.Millisecond,ledger:ledger,
-		marks:make(map[evidenceIdentity]providers.Pool),chains:make(map[string]bool),
+		marks:make(map[evidenceIdentity]providers.Pool),anchors:make(map[evidenceIdentity]providers.Pool),
+ whirlpools:make(map[string]stream.Whirlpool),chains:make(map[string]bool),
 		targets:make(map[evidenceIdentity]scheduler.Priority),batches:make(map[string][]*scheduler.Batcher[string,[]providers.Pool])}
 	for _,t:=range config.Targets {
 		id:=evidenceIdentity{t.Chain,t.Pool,t.Asset}
@@ -82,6 +85,7 @@ func loadProduction(ctx context.Context,path string,ledger *scheduler.Ledger)(*p
                 if class,ok:=p.targets[evidenceIdentity{"solana",pool.Pool,asset}];ok && class<=scheduler.Watched{admitted=true}
             }
             if !admitted{return nil,errors.New("helius_pool_not_admitted")}
+ p.whirlpools[pool.Pool]=pool
         }
         p.solana,err=stream.NewSolana(os.Getenv("HELIUS_FREE_API_KEY"),config.Helius,ledger)
         if err!=nil{return nil,err}
@@ -110,20 +114,40 @@ func price(row providers.Pool,id evidenceIdentity) string {
 	return ""
 }
 func (p *production) update(ctx context.Context,id evidenceIdentity,priority scheduler.Priority) {
-	for i,batch:=range p.batches[id.Chain] {
-		key:=id.Pool
-		if p.vendors[i].Name()=="dexscreener"{key=id.Asset}
-		rows,_:=batch.Get(ctx,key,priority)
-		for _,row:=range rows {
-			if _,ok:=p.markFor(id,row,time.Now());ok {
-				p.mu.Lock()
-				prior,exists:=p.marks[id]
-				if !exists || !row.AsOf.Before(prior.AsOf) {p.marks[id]=row}
-				p.mu.Unlock()
-				return
-			}
-		}
-	}
+    pair,streamed:=p.whirlpools[id.Pool]
+    streamed=streamed && id.Chain=="solana"
+    anchorID:=id
+    if id.Asset==pair.MintA {anchorID.Asset=pair.MintB} else if id.Asset==pair.MintB {anchorID.Asset=pair.MintA}
+    p.mu.RLock()
+    anchor:=p.anchors[id]
+    p.mu.RUnlock()
+    _,anchored:=p.markFor(anchorID,anchor,time.Now())
+    found:=false
+    for i,batch:=range p.batches[id.Chain] {
+        key:=id.Pool
+        if p.vendors[i].Name()=="dexscreener"{key=id.Asset}
+        rows,_:=batch.Get(ctx,key,priority)
+        for _,row:=range rows {
+            now:=time.Now()
+            if _,ok:=p.markFor(id,row,now);!found && ok {
+                p.mu.Lock()
+                prior,exists:=p.marks[id]
+                if !exists || !row.AsOf.Before(prior.AsOf) {p.marks[id]=row}
+                p.mu.Unlock()
+                found=true
+            }
+            if streamed && id.Asset!=anchorID.Asset {
+                if _,ok:=p.markFor(anchorID,row,now);ok {
+                    p.mu.Lock()
+                    prior,exists:=p.anchors[id]
+                    if !exists || !row.AsOf.Before(prior.AsOf){p.anchors[id]=row}
+                    p.mu.Unlock()
+                    anchored=true
+                }
+            }
+        }
+        if found && (!streamed || anchored){return}
+    }
 }
 func (p *production) run(ctx context.Context) {
  if p.solana!=nil {go p.solana.Run(ctx)}
@@ -162,28 +186,28 @@ func (p *production) markFor(id evidenceIdentity,row providers.Pool,now time.Tim
 	return evidenceMark{USD:value,USDNumber:number,Source:row.Source,ObservedAt:observed,CollectedAt:row.Retrieved,UsableUntil:deadline},true
 }
 func (p *production) mark(id evidenceIdentity,now time.Time)(evidenceMark,bool) {
-	p.mu.RLock()
-	row:=p.marks[id]
-	p.mu.RUnlock()
-	mark,ok:=p.markFor(id,row,now)
-    if id.Chain!="solana" || p.solana==nil || !ok{return mark,ok}
+    p.mu.RLock()
+    row,anchorRow:=p.marks[id],p.anchors[id]
+    p.mu.RUnlock()
+    mark,ok:=p.markFor(id,row,now)
+    if id.Chain!="solana" || p.solana==nil{return mark,ok}
     state,ready:=p.solana.Latest(id.Pool,now)
-    if !ready || !now.Before(state.Retrieved.Add(p.maxAge)){return mark,true}
+    if !ready || !now.Before(state.Retrieved.Add(p.maxAge)){return mark,ok}
     asset,anchor:=state.MintA,state.MintB
     ratio:=new(big.Rat).Set(state.Ratio)
     if id.Asset==state.MintB{asset,anchor=state.MintB,state.MintA;ratio.Inv(ratio)}
-    if asset!=id.Asset{return mark,true}
-    anchorUSD:=price(row,evidenceIdentity{id.Chain,id.Pool,anchor})
-    usd,valid:=new(big.Rat).SetString(anchorUSD)
-    if !valid || usd.Sign()<=0{return mark,true}
+    if asset!=id.Asset{return mark,ok}
+    anchorMark,usable:=p.markFor(evidenceIdentity{id.Chain,id.Pool,anchor},anchorRow,now)
+    if !usable{return mark,ok}
+    usd,valid:=new(big.Rat).SetString(anchorMark.USD)
+    if !valid || usd.Sign()<=0{return mark,ok}
     usd.Mul(usd,ratio)
     text:=usd.FloatString(30)
- if !positive(text){return mark,true}
     number,_:=usd.Float64()
-    if number<=0 || math.IsInf(number,0){return mark,true}
-    deadline:=mark.UsableUntil
+    if number<=0 || math.IsInf(number,0) || !positive(text){return mark,ok}
+    deadline:=anchorMark.UsableUntil
     if until:=state.Retrieved.Add(p.maxAge);until.Before(deadline){deadline=until}
-    return evidenceMark{USD:text,USDNumber:number,Source:"helius_whirlpool_"+row.Source,
+    return evidenceMark{USD:text,USDNumber:number,Source:"helius_whirlpool_"+anchorRow.Source,
         CollectedAt:state.Retrieved,UsableUntil:deadline},true
 }
 func (p *production) chainReady(chain string,now time.Time)bool{
@@ -202,7 +226,15 @@ func (p *production) diagnostics(w http.ResponseWriter,r *http.Request) {
 	field:=map[string]any{"status":"unknown"}
 	if ok {field=map[string]any{"status":"available","mark":mark,"trust":"api",
 		"retrieval_age_ms":now.Sub(mark.CollectedAt).Milliseconds()}}
-	writeJSON(w,200,map[string]any{"version":5,"identity":id,"mark":field,
+	var onchain any
+    if id.Chain=="solana" && p.solana!=nil {
+        if row,valid:=p.solana.Latest(id.Pool,now);valid && now.Before(row.Retrieved.Add(p.maxAge)) && (id.Asset==row.MintA || id.Asset==row.MintB) {
+            onchain=map[string]any{"source":"helius","kind":"account_state","slot":row.Slot,"commitment":row.Commitment,
+                "token_b_per_token_a":row.Ratio.RatString(),"token_a":row.MintA,"token_b":row.MintB,
+                "signature":nil,"retrieved_at":row.Retrieved,"usable_until":row.Retrieved.Add(p.maxAge)}
+        }
+    }
+    writeJSON(w,200,map[string]any{"version":5,"identity":id,"mark":field,"onchain":onchain,
 		"security":map[string]string{"status":"unsupported"},
 		"strategy":map[string]string{"status":"unsupported"},"entry_eligible":false})
 }

@@ -22,7 +22,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.firecrawl
-    command: ["serve", "--host", "0.0.0.0", "--port", "3002", "--public-only"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - 'test -n "$$FIRECRAWL_LOCAL_TOKEN"; exec /usr/local/bin/firecrawl-local serve --host 0.0.0.0 --port 3002 --token "$$FIRECRAWL_LOCAL_TOKEN"'
+    env_file:
+      - path: .env.production
+        required: false
     environment:
       FIRECRAWL_CLOUD: "off"
       FIRECRAWL_LOCAL_BROWSER: "never"

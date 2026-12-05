@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"math/big"
+ "math/rand/v2"
 	"net/http"
 	"net/url"
 	"sync"
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	maxSolanaPools=64
+	maxSolanaPools=32
 	solanaLiveness=45*time.Second
 	solanaReadLimit=128<<10
 	heliusEndpoint="mainnet.helius-rpc.com"
@@ -42,6 +43,7 @@ type Solana struct {
 	latest map[string]Observation
 	progress time.Time
 	root uint64
+ verified bool
 }
 
 func NewSolana(freeKey string,pools []Whirlpool,ledger *scheduler.Ledger)(*Solana,error){
@@ -75,7 +77,7 @@ func (s *Solana) Run(ctx context.Context) {
 		err:=s.session(ctx)
 		s.invalidate()
 		if errors.Is(err,scheduler.ErrDenied){return}
-		select {case <-ctx.Done():return;case <-time.After(backoff):}
+		select {case <-ctx.Done():return;case <-time.After(time.Duration(rand.Int64N(int64(backoff)))+time.Second):}
 		backoff=min(backoff*2,time.Minute)
 	}
 }
@@ -86,12 +88,13 @@ func (s *Solana) invalidate() {
 	clear(s.latest)
 	s.progress=time.Time{}
 	s.root=0
+ s.verified=false
 }
 func (s *Solana) Latest(pool string,now time.Time)(Observation,bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	o,ok:=s.latest[pool]
-	return o,ok && now.Sub(s.progress)<solanaLiveness && !s.progress.IsZero()
+	return o,ok && s.verified && now.Sub(s.progress)<solanaLiveness && !s.progress.IsZero()
 }
 
 type rpcRequest struct {
@@ -124,6 +127,15 @@ func (s *Solana) snapshot(ctx context.Context)error {
 	if err:=s.runCost("helius.rpc",1);err!=nil{return err}
 	addresses:=make([]string,0,len(s.pools))
 	for _,p:=range s.pools{addresses=append(addresses,p.Pool)}
+    indexes:=make(map[string]int)
+    for _,pool:=range s.pools {
+        for _,mint:=range []string{pool.MintA,pool.MintB} {
+            if _,known:=indexes[mint];!known {
+                indexes[mint]=len(addresses)
+                addresses=append(addresses,mint)
+            }
+        }
+    }
 	raw,err:=json.Marshal(rpcRequest{"2.0",1,"getMultipleAccounts",[]any{addresses,map[string]string{"encoding":"base64","commitment":"finalized"}}})
 	if err!=nil{return err}
 	req,err:=http.NewRequestWithContext(ctx,http.MethodPost,s.url.String(),bytes.NewReader(raw))
@@ -136,10 +148,19 @@ func (s *Solana) snapshot(ctx context.Context)error {
 	if resp.StatusCode!=200{return errors.New("helius_snapshot_unavailable")}
 	var reply struct { Result struct { Context struct{Slot uint64}; Value []*account } }
 	data,err:=io.ReadAll(io.LimitReader(resp.Body,solanaReadLimit+1))
-	if err!=nil || len(data)>solanaReadLimit || json.Unmarshal(data,&reply)!=nil || len(reply.Result.Value)!=len(s.pools){
+	if err!=nil || len(data)>solanaReadLimit || json.Unmarshal(data,&reply)!=nil || len(reply.Result.Value)!=len(addresses){
 		return errors.New("helius_snapshot_invalid")
 	}
-	for i,value:=range reply.Result.Value {s.accept(s.pools[i],accountResult{reply.Result.Context,value})}
+	for i,pool:=range s.pools {
+        if !mintDecimals(reply.Result.Value[indexes[pool.MintA]],pool.DecimalsA) ||
+            !mintDecimals(reply.Result.Value[indexes[pool.MintB]],pool.DecimalsB) {
+            return errors.New("helius_mint_decimals_mismatch")
+        }
+        s.accept(pool,accountResult{reply.Result.Context,reply.Result.Value[i]})
+    }
+    s.mu.Lock()
+    s.verified=true
+    s.mu.Unlock()
 	return nil
 }
 
@@ -224,4 +245,14 @@ func (s *Solana) session(ctx context.Context)error {
 		}
 	}
 	return ctx.Err()
+}
+
+
+func mintDecimals(value *account, expected int) bool {
+    if value==nil || len(value.Data)!=2 || value.Data[1]!="base64" ||
+        (value.Owner!="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" && value.Owner!="TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb") {
+        return false
+    }
+    raw,err:=base64.StdEncoding.DecodeString(value.Data[0])
+    return err==nil && len(raw)>=82 && raw[45]==1 && int(raw[44])==expected
 }

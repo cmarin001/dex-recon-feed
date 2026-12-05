@@ -26,6 +26,7 @@ type Metadata struct {
 type Local struct{
 	client *http.Client
 	endpoint string
+ token string
 	allow map[string]bool
 	slot chan struct{}
 	last map[string]time.Time
@@ -38,7 +39,9 @@ func New(endpoint string,approved []string,delay time.Duration,egressEnforced bo
 	if !egressEnforced || os.Getenv("FIRECRAWL_CLOUD")!="off" || delay<time.Second {
 		return nil,errors.New("local_scraping_disabled")
 	}
-	if endpoint!="http://localhost:3002" && endpoint!="http://firecrawl:3002" {
+	token:=os.Getenv("FIRECRAWL_LOCAL_TOKEN")
+    if endpoint=="http://firecrawl:3002" && token=="" {return nil,errors.New("scraper_token_required")}
+    if endpoint!="http://localhost:3002" && endpoint!="http://firecrawl:3002" {
 		return nil,errors.New("invalid_firecrawl_endpoint")
 	}
 	allow:=make(map[string]bool)
@@ -52,7 +55,7 @@ func New(endpoint string,approved []string,delay time.Duration,egressEnforced bo
 	}
 	transport:=http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy=nil
-	return &Local{endpoint:endpoint,allow:allow,delay:delay,slot:make(chan struct{},1),last:make(map[string]time.Time),
+	return &Local{endpoint:endpoint,token:token,allow:allow,delay:delay,slot:make(chan struct{},1),last:make(map[string]time.Time),
 		client:&http.Client{Transport:transport,Timeout:8*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{
 			return http.ErrUseLastResponse
 		}}},nil
@@ -71,6 +74,7 @@ func (l *Local) Fetch(ctx context.Context,target string)(Metadata,error){
 	req,err:=http.NewRequestWithContext(ctx,http.MethodPost,l.endpoint+"/v2/scrape",bytes.NewReader(body))
 	if err!=nil{return Metadata{},errors.New("scrape_request_invalid")}
 	req.Header.Set("Content-Type","application/json")
+ if l.token!=""{req.Header.Set("Authorization","Bearer "+l.token)}
 	resp,err:=l.client.Do(req)
 	if err!=nil{return Metadata{},errors.New("local_scraper_unavailable")}
 	defer resp.Body.Close()
