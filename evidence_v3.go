@@ -104,7 +104,7 @@ func registerEvidenceV3(mux *http.ServeMux, c *collector, feed *evm.Feed) {
 			return
 		}
 		side := r.URL.Query().Get("side")
-		if side != "base" && side != "quote" {
+		if side != "" && side != "base" && side != "quote" {
 			writeEvidenceError(w, 400, "invalid_orientation")
 			return
 		}

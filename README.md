@@ -70,3 +70,12 @@ go run . -evm-config examples/evm.json
 Supply the HTTPS and WSS endpoint environment variables specified in the JSON file. Use different chain-specific endpoint pairs for different networks. Use exact factory deployments and verified pool addresses. Keep secrets in endpoint environment variables, and use provider-approved dispatch limits.
 
 [EVM configuration, scope and capacity](docs/evm-streaming.md) · [EVM v2 endpoints](contract/v2/README.md)
+
+## Engine boundary migration
+
+The Recon A, B and C prompts are versioned in [prompts](prompts/).
+The pinned [legacy recon references](docs/migration/legacy-engine/) document
+behavior to preserve while porting acquisition to Go. The [v4 candidate
+contract](contract/v4/) currently supports offline replay. Production
+candidate readiness stays false until complete market, security and strategy
+evidence has been qualified per chain.

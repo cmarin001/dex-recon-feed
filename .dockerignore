@@ -2,3 +2,5 @@
 .env
 .env.*
 **/*.jsonl
+
+docs/migration/legacy-engine/

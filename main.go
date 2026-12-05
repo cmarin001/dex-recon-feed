@@ -30,6 +30,7 @@ func routes(c *collector) *http.ServeMux { return serviceRoutes(c, nil) }
 func serviceRoutes(c *collector, feed *evm.Feed) *http.ServeMux {
 	mux := http.NewServeMux()
 	registerEvidenceV3(mux, c, feed)
+	registerCandidatesV4(mux, c)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
@@ -117,12 +118,16 @@ func run(ctx context.Context) error {
 	dayBudget := flag.Int("requests-per-day", 200, "maximum calls per UTC day, per provider, per process")
 	capturePath := flag.String("capture", "", "new private JSONL file")
 	replayPath := flag.String("replay", "", "offline JSONL file")
+	candidatePath := flag.String("candidate-replay", "", "offline v4 candidate JSON array")
 	maxFile := flag.Int64("max-file-bytes", 1<<20, "maximum capture or replay size")
 	evmConfig := flag.String("evm-config", "", "optional EVM JSON configuration path")
 	flag.Parse()
 	if *interval < 30*time.Second || *maxAge <= 0 || *capacity < 1 || *capacity > 4096 ||
 		*minuteBudget < 1 || *minuteBudget > 100 || *dayBudget < 1 || *maxFile < 1024 || *maxFile > 32<<20 {
 		return errors.New("invalid poll, cache, request or file limit")
+	}
+	if *candidatePath != "" && (*replayPath == "" || !isLoopbackListener(*listen)) {
+		return errors.New("candidate replay requires offline mark replay and a loopback listener")
 	}
 	var watched []string
 	if *watch != "" {
@@ -179,6 +184,17 @@ func run(ctx context.Context) error {
 			return err
 		}
 		c.replay, err = readReplay(file, *maxFile, *capacity)
+		_ = file.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if *candidatePath != "" {
+		file, err := os.Open(*candidatePath)
+		if err != nil {
+			return err
+		}
+		c.candidates, err = readCandidateReplay(file, *maxFile)
 		_ = file.Close()
 		if err != nil {
 			return err

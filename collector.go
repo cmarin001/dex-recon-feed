@@ -23,6 +23,7 @@ type collector struct {
 	slots    chan struct{}
 	capture  *capture
 	replay   map[string]observation
+	candidates *candidateReplay
 
 	mu       sync.Mutex
 	cache    map[cacheKey]poolReading
@@ -123,6 +124,9 @@ func (c *collector) resolve(ctx context.Context, pool, mint, side string) (obser
 	if c.replay != nil {
 		if side == "" {
 			side = "base"
+			if quote, ok := c.replay[pool+":quote"]; mint != "" && ok && quote.Tracked == mint {
+				side = "quote"
+			}
 		}
 		row, ok := c.replay[pool+":"+side]
 		if !ok {
@@ -144,7 +148,11 @@ func (c *collector) resolve(ctx context.Context, pool, mint, side string) (obser
 		}
 		if err == nil {
 			var result observation
-			result, err = reading.forTarget(mint, side, time.Now(), c.maxAge)
+			orientation := side
+			if orientation == "" && mint != "" && reading.Quote == mint {
+				orientation = "quote"
+			}
+			result, err = reading.forTarget(mint, orientation, time.Now(), c.maxAge)
 			if err == nil {
 				return result, nil
 			}
